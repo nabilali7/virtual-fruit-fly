@@ -3,18 +3,50 @@
 One fruit fly (*Drosophila melanogaster*) in a live 3D window on an ordinary Windows laptop.
 The goal is for its real brain wiring to drive as much of its behaviour as possible.
 
-## Start it
+## Set it up
 
-```powershell
-.\start.bat
-```
+**Windows only.** It has been tested on one Windows 11 laptop (Intel i7-13620H, 16 GB of memory,
+NVIDIA RTX 4060). It does not run on Mac or Linux, and there are no plans for that.
 
-opens the fly in its little world, with its brain connected. **F** drops food, **X** casts a
-shadow, **T** makes it take off, **H** shows all keys. Two extra views show only one part:
-`.\start.bat brain` (the brain, larger) and `.\start.bat body` (the legs, you drive).
+You need about 1 GB of free disk space and an internet connection for the first start.
 
-The first run installs what it needs into `%USERPROFILE%\.flysim` (a few minutes) and the
-first brain start downloads about 136 MB of wiring data into `data/`.
+1. **Install Python** 3.14 (64-bit) from [python.org](https://www.python.org/downloads/windows/).
+   3.12 and 3.13 should work too, but are untested. Already have one of these? Skip this step.
+2. **Download the fly:** on this page click the green **Code** button, then **Download ZIP**.
+3. **Unzip it:** right-click the ZIP and choose **Extract All**. Do not start it from inside the ZIP.
+4. **Double-click `start.bat`** in the unzipped folder. Windows may warn about a file from the
+   internet; if you are happy to run it, click **More info**, then **Run anyway**.
+
+The first start takes a few minutes: it installs what it needs and downloads the brain wiring
+(about 136 MB). After that it starts in seconds.
+
+## Play with it
+
+The fly starts out hungry, so it goes to the flower. Then it lives its own life.
+
+| Key | What it does |
+|---|---|
+| **X** | cast a shadow: it jumps and flies off |
+| **T** | make it take off |
+| **F** | drop food |
+| **N** | make it hungry and thirsty now |
+| **W** | urge to wander on / off |
+| **B** | cut the brain from the body, or reconnect it |
+| **Space**, **-**, **=** | pause, slower, faster (slow motion shows the wing beats) |
+| **R** | reset |
+| **H** | show all keys |
+
+Drag to look around, scroll to zoom.
+
+Two extra views show only one part. In a terminal in this folder: `.\start.bat brain` (the brain,
+larger) or `.\start.bat body` (the legs, you drive with the arrow keys).
+
+## If something goes wrong
+
+- **"Python was not found":** do step 1, then double-click `start.bat` again.
+- **The fly moves in slow motion:** the PC cannot keep up. Close games and other heavy programs.
+  "Time flow" in the top left panel shows the speed; 1.00x is real time.
+- **Remove it:** delete the unzipped folder and the folder `.flysim` in your user folder.
 
 ## Where things stand
 
@@ -30,8 +62,8 @@ first brain start downloads about 136 MB of wiring data into `data/`.
 
 **From the wiring:** which neurons respond to a sense, and so whether the fly walks, how
 fast, which way it turns, when it backs up, and whether its mouth comes out.
-In flight: that a shadow makes it jump, which way it steers, and when it puts its legs out to land. All 138,639 neurons and 15.1 million
-connections run, with the equations and parameters of the
+In flight: that a shadow makes it jump, which way it steers, and when it puts its legs out to land.
+All 138,639 neurons and 15.1 million connections run, with the equations and parameters of the
 [reference model](https://github.com/philshiu/Drosophila_brain_model). Names and sides come
 from the [FlyWire annotations](https://github.com/flyconnectome/flywire_annotations).
 Cut the brain from the legs (key B) and the fly stops, whatever it senses.
