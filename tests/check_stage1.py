@@ -1,4 +1,5 @@
-"""Stage 1 checks. Run: .venv\\Scripts\\python.exe tests\\check_stage1.py   (under a minute)"""
+"""Stage 1 checks. Run from the project folder with the launcher's Python:
+  %USERPROFILE%\\.flysim\\env\\Scripts\\python.exe tests\\check_stage1.py   (under a minute)"""
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path

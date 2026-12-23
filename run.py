@@ -7,11 +7,40 @@ import os
 os.environ.setdefault("SHIM_MCCOMPAT", "0x800000001")
 
 
+def brain(selftest):
+    print("Loading the brain (the first time it downloads about 136 MB)...", flush=True)
+    from flysim.brain import Brain
+    from flysim.brain_window import BrainWindow
+    b = Brain()
+    b.run(1)  # compile before the window opens
+    window = BrainWindow(b)
+    if not selftest:
+        print("Window open. Press 1-8 to stimulate. Close it or press Esc to quit.")
+        window.run()
+        return
+    import glfw
+    from pathlib import Path
+    out = Path("output")
+    out.mkdir(exist_ok=True)
+    # target on the left, then looming, then smell, then smell in the uncorrected wiring
+    keys = {1: glfw.KEY_S, 1.1: glfw.KEY_1, 4: glfw.KEY_0, 4.1: glfw.KEY_4, 7: glfw.KEY_0,
+            7.1: glfw.KEY_8, 10: glfw.KEY_O, 13: glfw.KEY_0}
+    log, memory = window.run(selftest, {3.5: out / "brain_target.png", 9.5: out / "brain_smell.png",
+                                        12.5: out / "brain_runaway.png"}, keys)
+    for line in log:
+        print(*line)
+    print(f"drawn by {window.gpu}, memory {memory:.0f} MB")
+
+
 def main():
     p = argparse.ArgumentParser(description="Virtual fruit fly")
     p.add_argument("--selftest", type=float, metavar="SECONDS",
                    help="open the window for a while, save screenshots, print frame rate")
+    p.add_argument("what", nargs="?", choices=("body", "brain"), default="body",
+                   help="body: the walking fly (stage 1). brain: the live brain (stage 2)")
     a = p.parse_args()
+    if a.what == "brain":
+        return brain(a.selftest)
     print("Loading the fly (a few seconds)...", flush=True)
     from flysim.fly import Fly
     from flysim.window import Window
