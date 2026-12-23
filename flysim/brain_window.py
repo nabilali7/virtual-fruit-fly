@@ -142,7 +142,8 @@ class BrainCloud:
         GL.glMatrixMode(GL.GL_PROJECTION)
         GL.glLoadIdentity()
         a = width / height
-        GL.glOrtho(-a / zoom, a / zoom, -1 / zoom, 1 / zoom, -200, 200)
+        # MuJoCo leaves only the far half of the depth range visible, so keep every dot in it
+        GL.glOrtho(-a / zoom, a / zoom, -1 / zoom, 1 / zoom, -300, 100)
         GL.glMatrixMode(GL.GL_MODELVIEW)
         GL.glLoadIdentity()
         GL.glTranslatef(*shift, 0)
