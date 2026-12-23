@@ -1,0 +1,5 @@
+flygym==2.1.1
+mujoco==3.16.0
+glfw==2.11.1
+psutil==7.2.2
+pillow==12.3.0
