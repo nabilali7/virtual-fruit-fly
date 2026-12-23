@@ -3,6 +3,10 @@
 One fruit fly (*Drosophila melanogaster*) in a live 3D window on an ordinary Windows laptop.
 The goal is for its real brain wiring to drive as much of its behaviour as possible.
 
+![The virtual fruit fly on a pink flower, its mouth in the yellow nectar](pictures/eating.jpg)
+
+**More pictures and how it works, in short:** [nabilali.dev](https://www.nabilali.dev/projects/virtual-fruit-fly)
+
 ## Set it up
 
 **Windows only.** It has been tested on one Windows 11 laptop (Intel i7-13620H, 16 GB of memory,
@@ -37,6 +41,12 @@ The fly starts out hungry, so it goes to the flower. Then it lives its own life.
 | **H** | show all keys |
 
 Drag to look around, scroll to zoom.
+
+| A shadow falls over it, so it jumps | Its brain at that moment |
+|---|---|
+| ![The fly in the air above a dark shadow, wings spread](pictures/escaping.jpg) | ![The fly's brain as a cloud of dots, about 1,200 of them lit up](pictures/brain.jpg) |
+
+Every dot is a nerve cell at its real place. The bright ones are firing.
 
 Two extra views show only one part. In a terminal in this folder: `.\start.bat brain` (the brain,
 larger) or `.\start.bat body` (the legs, you drive with the arrow keys).
