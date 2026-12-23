@@ -7,6 +7,29 @@ import os
 os.environ.setdefault("SHIM_MCCOMPAT", "0x800000001")
 
 
+def fly(selftest):
+    print("Loading brain and body (the first time it downloads about 136 MB)...", flush=True)
+    from flysim.creature import Creature
+    from flysim.live_window import LiveWindow
+    c = Creature()
+    c.wander = True
+    c.step()  # compile before the window opens
+    c.reset()
+    window = LiveWindow(c)
+    if not selftest:
+        print("Window open. Press 1-8 to switch senses on. Close it or press Esc to quit.")
+        window.run()
+        return
+    from pathlib import Path
+    out = Path("output")
+    out.mkdir(exist_ok=True)
+    window.runner.on = {0}
+    window.runner.side = 1
+    log, memory = window.run(selftest, {selftest * 0.6: out / "live.png"})
+    print("  ".join(f"{f:.0f},{x:.2f}" for f, x in log))
+    print(f"memory: {memory:.0f} MB")
+
+
 def brain(selftest):
     print("Loading the brain (the first time it downloads about 136 MB)...", flush=True)
     from flysim.brain import Brain
@@ -36,11 +59,13 @@ def main():
     p = argparse.ArgumentParser(description="Virtual fruit fly")
     p.add_argument("--selftest", type=float, metavar="SECONDS",
                    help="open the window for a while, save screenshots, print frame rate")
-    p.add_argument("what", nargs="?", choices=("body", "brain"), default="body",
-                   help="body: the walking fly (stage 1). brain: the live brain (stage 2)")
+    p.add_argument("what", nargs="?", choices=("fly", "body", "brain"), default="fly",
+                   help="fly: brain and body together. body or brain: only that part")
     a = p.parse_args()
     if a.what == "brain":
         return brain(a.selftest)
+    if a.what == "fly":
+        return fly(a.selftest)
     print("Loading the fly (a few seconds)...", flush=True)
     from flysim.fly import Fly
     from flysim.window import Window

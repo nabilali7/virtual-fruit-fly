@@ -24,6 +24,8 @@ TWO_PI = 2 * np.pi
 
 
 class Walker:
+    TURN_LOSS, BACK_TURN = 0.6, 2.5  # measured, see the README
+
     def __init__(self, body: Body):
         self.body = body
         steps, order = body.steps, body.dof_order
@@ -65,7 +67,12 @@ class Walker:
 
         # Stride: shared forward part, plus opposite-sign part on each side to turn.
         forward = np.clip(speed / (STEP_LENGTH * self.freq), -1.35, 1.35) if walking else 0.0
-        target = np.clip(forward - SIDE * turn * 0.9, -1.35, 1.35) if walking else self.stride
+        # Soft legs and grippy feet swallow small strides, so turning (nearly) on the spot
+        # needs a head start, and turning while backing up needs more push.
+        slow = max(0.0, 1 - abs(forward)) * min(1.0, abs(turn) / 0.1)
+        steer = np.sign(turn) * (0.9 * abs(turn) * (self.BACK_TURN if speed < 0 else 1)
+                                 + self.TURN_LOSS * slow)
+        target = np.clip(forward - SIDE * steer, -1.35, 1.35) if walking else self.stride
         self.stride += (target - self.stride) * self.dt / 0.04
 
         # Rhythm: six coupled clocks held in a tripod pattern.

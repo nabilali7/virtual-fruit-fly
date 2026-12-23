@@ -105,9 +105,10 @@ class BrainRunner(threading.Thread):
             self.error = e
 
 
-class BrainWindow:
-    def __init__(self, brain: Brain, size=(1280, 760)):
-        self.runner = BrainRunner(brain)
+class BrainCloud:
+    """Every neuron as a dot at its real position; dots light up when they fire."""
+
+    def __init__(self, brain: Brain):
         place = np.nan_to_num(brain.place, nan=0.0)
         ok = ~np.isnan(brain.place).any(1)
         middle = (np.min(brain.place[ok], 0) + np.max(brain.place[ok], 0)) / 2
@@ -120,18 +121,6 @@ class BrainWindow:
         for name, c in colours.items():
             self.base[brain.super_class == name] = c
         self.base *= 0.75
-        self.spin, self.tilt, self.zoom, self.mouse = 0.0, 0.0, 1.0, None
-        self.fps = 0.0
-        if not glfw.init():
-            raise RuntimeError("Could not open a window (GLFW failed to start).")
-        self.win = glfw.create_window(*size, "Virtual fruit fly - stage 2: the brain", None, None)
-        if not self.win:
-            raise RuntimeError("Could not open a 3D window (OpenGL is not available).")
-        glfw.make_context_current(self.win)
-        glfw.swap_interval(1)
-        self.gpu = GL.glGetString(GL.GL_RENDERER).decode(errors="replace")
-        self.text = mj.MjrContext(mj.MjModel.from_xml_string("<mujoco/>"),
-                                  mj.mjtFontScale.mjFONTSCALE_150)
         self.vbo = GL.glGenBuffers(2)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo[0])
         GL.glBufferData(GL.GL_ARRAY_BUFFER, self.points.nbytes, self.points, GL.GL_STATIC_DRAW)
@@ -139,6 +128,64 @@ class BrainWindow:
         dim = self.base * 0.9
         GL.glBufferData(GL.GL_ARRAY_BUFFER, dim.nbytes, dim, GL.GL_STATIC_DRAW)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
+
+    def draw(self, box, glow, zoom=1.0, spin=0.0, tilt=0.0, shift=(0, 0), dot=1.0):
+        x, y, width, height = box
+        GL.glUseProgram(0)
+        GL.glPushAttrib(GL.GL_ALL_ATTRIB_BITS)
+        GL.glViewport(x, y, width, height)
+        for off in (GL.GL_LIGHTING, GL.GL_TEXTURE_2D, GL.GL_DEPTH_TEST, GL.GL_CULL_FACE):
+            GL.glDisable(off)
+        GL.glEnable(GL.GL_BLEND)
+        GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE)
+        GL.glBlendEquation(GL.GL_MAX)  # brightest dot wins, so only firing looks bright
+        GL.glMatrixMode(GL.GL_PROJECTION)
+        GL.glLoadIdentity()
+        a = width / height
+        GL.glOrtho(-a / zoom, a / zoom, -1 / zoom, 1 / zoom, -200, 200)
+        GL.glMatrixMode(GL.GL_MODELVIEW)
+        GL.glLoadIdentity()
+        GL.glTranslatef(*shift, 0)
+        GL.glRotatef(tilt, 1, 0, 0)
+        GL.glRotatef(spin, 0, 1, 0)
+        GL.glEnableClientState(GL.GL_VERTEX_ARRAY)
+        GL.glEnableClientState(GL.GL_COLOR_ARRAY)
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo[0])
+        GL.glVertexPointer(3, GL.GL_FLOAT, 0, None)
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo[1])
+        GL.glColorPointer(3, GL.GL_FLOAT, 0, None)
+        GL.glPointSize(1.5 * dot)
+        GL.glDrawArrays(GL.GL_POINTS, 0, len(self.points))
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
+        lit = np.flatnonzero(glow > 0.05)
+        if len(lit):
+            p = self.points[lit]
+            c = np.outer(glow[lit], (1.0, .75, .25)).astype(np.float32)
+            GL.glVertexPointer(3, GL.GL_FLOAT, 0, p)
+            GL.glColorPointer(3, GL.GL_FLOAT, 0, c)
+            GL.glPointSize(4 * dot)
+            GL.glDrawArrays(GL.GL_POINTS, 0, len(lit))
+        GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
+        GL.glDisableClientState(GL.GL_COLOR_ARRAY)
+        GL.glPopAttrib()
+
+
+class BrainWindow:
+    def __init__(self, brain: Brain, size=(1280, 760)):
+        self.runner = BrainRunner(brain)
+        self.spin, self.tilt, self.zoom, self.mouse = 0.0, 0.0, 1.0, None
+        self.fps = 0.0
+        if not glfw.init():
+            raise RuntimeError("Could not open a window (GLFW failed to start).")
+        self.win = glfw.create_window(*size, "Virtual fruit fly - brain only", None, None)
+        if not self.win:
+            raise RuntimeError("Could not open a 3D window (OpenGL is not available).")
+        glfw.make_context_current(self.win)
+        glfw.swap_interval(1)
+        self.gpu = GL.glGetString(GL.GL_RENDERER).decode(errors="replace")
+        self.text = mj.MjrContext(mj.MjModel.from_xml_string("<mujoco/>"),
+                                  mj.mjtFontScale.mjFONTSCALE_150)
+        self.cloud = BrainCloud(brain)
         glfw.set_key_callback(self.win, self.on_key)
         glfw.set_scroll_callback(self.win, self.on_scroll)
         glfw.set_cursor_pos_callback(self.win, self.on_move)
@@ -184,46 +231,9 @@ class BrainWindow:
             time.sleep(0.05)
             return
         rect = self.rect = mj.MjrRect(0, 0, width, height)
-        GL.glUseProgram(0)
-        GL.glViewport(0, 0, width, height)
         GL.glClearColor(.03, .03, .05, 1)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
-        for off in (GL.GL_LIGHTING, GL.GL_TEXTURE_2D, GL.GL_DEPTH_TEST, GL.GL_CULL_FACE):
-            GL.glDisable(off)
-        GL.glEnable(GL.GL_BLEND)
-        GL.glBlendFunc(GL.GL_ONE, GL.GL_ONE)
-        GL.glBlendEquation(GL.GL_MAX)  # brightest dot wins, so only firing looks bright
-        GL.glMatrixMode(GL.GL_PROJECTION)
-        GL.glLoadIdentity()
-        a, z = width / height, self.zoom
-        GL.glOrtho(-a / z, a / z, -1 / z, 1 / z, -200, 200)
-        GL.glMatrixMode(GL.GL_MODELVIEW)
-        GL.glLoadIdentity()
-        GL.glTranslatef(0.12, 0.12, 0)
-        GL.glRotatef(self.tilt, 1, 0, 0)
-        GL.glRotatef(self.spin, 0, 1, 0)
-        glow = r.glow
-        GL.glEnableClientState(GL.GL_VERTEX_ARRAY)
-        GL.glEnableClientState(GL.GL_COLOR_ARRAY)
-        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo[0])
-        GL.glVertexPointer(3, GL.GL_FLOAT, 0, None)
-        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo[1])
-        GL.glColorPointer(3, GL.GL_FLOAT, 0, None)
-        GL.glPointSize(1.5)
-        GL.glDrawArrays(GL.GL_POINTS, 0, len(self.points))
-        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, 0)
-        lit = np.flatnonzero(glow > 0.05)
-        if len(lit):
-            p = self.points[lit]
-            c = np.outer(glow[lit], (1.0, .75, .25)).astype(np.float32)
-            GL.glVertexPointer(3, GL.GL_FLOAT, 0, p)
-            GL.glColorPointer(3, GL.GL_FLOAT, 0, c)
-            GL.glPointSize(4)
-            GL.glDrawArrays(GL.GL_POINTS, 0, len(lit))
-        GL.glDisableClientState(GL.GL_VERTEX_ARRAY)
-        GL.glDisableClientState(GL.GL_COLOR_ARRAY)
-        GL.glBlendEquation(GL.GL_FUNC_ADD)
-        GL.glDisable(GL.GL_BLEND)
+        self.cloud.draw((0, 0, width, height), r.glow, self.zoom, self.spin, self.tilt, (.12, .12))
         self.panels(rect)
 
     def panels(self, rect):
@@ -250,7 +260,7 @@ class BrainWindow:
                        "0 all off   Space pause   - = speed   R reset   drag, wheel   Esc",
                        self.text)
         mj.mjr_overlay(font, g.mjGRID_BOTTOMRIGHT, rect,
-                       "Stage 2: brain only, not driving the body yet.", "", self.text)
+                       "Brain only. For brain and body together: start.bat", "", self.text)
 
     def screenshot(self, path):
         from PIL import Image

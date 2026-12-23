@@ -33,6 +33,7 @@ HELP = (
 
 class Runner(threading.Thread):
     """Steps the fly in real time and publishes a snapshot for drawing."""
+    chunk = 0.004
 
     def __init__(self, fly: Fly):
         super().__init__(daemon=True)
@@ -90,15 +91,21 @@ class Runner(threading.Thread):
         except Exception as e:  # shown by the window instead of freezing silently
             self.error = e
 
+    def restart(self):
+        self.fly.reset()
+
+    def advance(self, dt):
+        self.fly.advance(dt)
+
     def _loop(self):
-        chunk = 0.004
+        chunk = self.chunk
         due = time.perf_counter()
         mark_real, mark_sim = due, 0.0
         while self.running:
             if self.want_reset:
                 self.want_reset = False
                 self.demo_t = 0.0
-                self.fly.reset()
+                self.restart()
                 self.publish()
                 due = time.perf_counter()
             now = time.perf_counter()
@@ -113,7 +120,7 @@ class Runner(threading.Thread):
                 time.sleep(min(due - now, 0.005))
                 continue
             self.steer(chunk)
-            self.fly.advance(chunk)
+            self.advance(chunk)
             mark_sim += chunk
             if not np.isfinite(self.fly.body.data.qpos).all():
                 raise RuntimeError("physics became unstable")
@@ -123,15 +130,17 @@ class Runner(threading.Thread):
 
 
 class Window:
-    def __init__(self, fly: Fly, size=(1200, 760)):
-        self.runner = Runner(fly)
+    title = "Virtual fruit fly - body only"
+
+    def __init__(self, fly: Fly, size=(1200, 760), runner: Runner | None = None):
+        self.runner = runner or Runner(fly)
         self.model = fly.body.model
         self.view = mj.MjData(self.model)  # private copy, so drawing never blocks physics
         self.thorax = fly.body.thorax
         if not glfw.init():
             raise RuntimeError("Could not open a window (GLFW failed to start).")
         glfw.window_hint(glfw.SAMPLES, 4)
-        self.win = glfw.create_window(*size, "Virtual fruit fly - stage 1", None, None)
+        self.win = glfw.create_window(*size, self.title, None, None)
         if not self.win:
             raise RuntimeError("Could not open a 3D window (OpenGL is not available).")
         glfw.make_context_current(self.win)
@@ -216,7 +225,7 @@ class Window:
     # ---- drawing
     def draw(self):
         r = self.runner
-        qpos, t, feet, speed, caption = r.snapshot
+        qpos = r.snapshot[0]
         now = time.perf_counter()
         frame_dt, self.last_draw = now - self.last_draw, now
         self.view.qpos[:] = qpos
@@ -232,6 +241,12 @@ class Window:
         mj.mjv_updateScene(self.model, self.view, self.opt, None, self.cam,
                            mj.mjtCatBit.mjCAT_ALL, self.scene)
         mj.mjr_render(rect, self.scene, self.ctx)
+        self.rect = rect
+        self.panels(rect)
+
+    def panels(self, rect):
+        r = self.runner
+        _, t, feet, speed, caption = r.snapshot
         grid, font = mj.mjtGridPos, mj.mjtFont.mjFONT_NORMAL
         state = "PAUSED" if r.paused else f"{r.achieved:.2f}x real time (asked {r.rate:g}x)"
         down = "  ".join(l.upper() if f else "--" for l, f in zip(LEGS, feet))
@@ -240,11 +255,10 @@ class Window:
                        f"{caption}\n{speed:.0f} mm/s\n{down}\n{t:.1f} s\n{state}\n{self.fps:.0f} /s",
                        self.ctx)
         mj.mjr_overlay(font, grid.mjGRID_BOTTOMRIGHT, rect,
-                       "Stage 1: body only. The brain is NOT connected yet.", "", self.ctx)
+                       "Body only: no brain here. For brain and body together: start.bat", "", self.ctx)
         if self.help:
             mj.mjr_overlay(font, grid.mjGRID_BOTTOMLEFT, rect,
                            "\n".join(k for k, _ in HELP), "\n".join(v for _, v in HELP), self.ctx)
-        self.rect = rect
 
     def screenshot(self, path):
         from PIL import Image
