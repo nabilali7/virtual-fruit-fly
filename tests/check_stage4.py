@@ -45,6 +45,7 @@ def play(job):
         c.brain.gain[group(c.brain, g, None)] = 0
     c.wander, c.senses.smell_on = extra.get("wander", False), extra.get("smell", True)
     c.stimuli = dict(enumerate(extra.get("force", [])))
+    c.can_fly = False  # stage 5 has its own checks
     c.reset(seed)
     b.place(x, y, np.radians(deg))
     if x == FLOWER[0]:

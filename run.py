@@ -29,7 +29,7 @@ def fly(selftest):
     c.reset()
     window = LiveWindow(c)
     if not selftest:
-        print("Window open. F drops food, X casts a shadow, H shows all keys. Close it or press Esc to quit.")
+        print("Window open. F drops food, X casts a shadow, T takes off, H shows all keys. Close it or press Esc to quit.")
         window.run()
         return
     from pathlib import Path

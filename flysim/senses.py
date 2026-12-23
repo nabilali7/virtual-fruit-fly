@@ -51,7 +51,7 @@ class Senses:
 
     def reset(self):
         self.now = []          # plain words for the panel
-        self.target = None
+        self.target, self.distance = None, 0.0
         self.on_food = self.on_water = None
         self.crumb = None
 
@@ -85,10 +85,13 @@ class Senses:
         if within(W.WATER, W.WATER_R):
             self.on_water = "water"
 
-    def rates(self, needs: Needs) -> list:
+    def rates(self, needs: Needs, flight=None) -> list:
         """[(neuron group, side, Hz)] for this moment."""
         out, words = [], []
+        flying = flight is not None and flight.flying
         self._feel()
+        if flying:  # feet and mouth are in the air
+            self.on_food = self.on_water = self.crumb = None
 
         def add(group, left, right):
             for side, hz in (("left", left), ("right", right)):
@@ -122,22 +125,29 @@ class Senses:
             if wanted:
                 (angle, distance), name = max(wanted, key=lambda w: w[0])[1]
                 if abs(angle) < 150:  # flies see nearly all round, except straight behind
-                    self.target = name
+                    self.target, self.distance = name, distance
                     words.append(f"sees {name} {'left' if angle > 0 else 'right'}, {distance:.0f} mm")
                     pull = 100 * min(1.0, abs(angle) / 25)
                     add("LC10a", pull if angle > 0 else 0, pull if angle < 0 else 0)
                     ahead = 50 * max(0.0, 1 - abs(angle) / 50)
-                    add("LC9", ahead, ahead)
+                    if not flying:  # LC9 is for walking
+                        add("LC9", ahead, ahead)
 
         # --- a grass stem close by: LC16 on that side, stronger the nearer it is
         near = [0.0, 0.0]
         for xy in W.GRASS:
             angle, distance = self._see(xy)
-            if distance < 4 and abs(angle) < 80:
-                near[int(angle < 0)] = max(near[int(angle < 0)], 100 * (1 - distance / 4))
+            reach = 12 if flying else 4  # things come closer faster in the air
+            if distance < reach and abs(angle) < 80:
+                near[int(angle < 0)] = max(near[int(angle < 0)], 100 * (1 - distance / reach))
         if max(near) >= 10:
             words.append("grass close " + ("left" if near[0] > near[1] else "right"))
-            add("LC16", *near)
+            add("LPLC2" if flying else "LC16", *near)
+
+        # --- the ground coming up to meet it, on both sides
+        if flight is not None and flight.coming_down and flight.height < 5:
+            words.append("ground close below")
+            add("LPLC4", 100, 100)
 
         # --- grass touching the head: eye bristles
         left, right = self.body.head_on_grass()
@@ -153,7 +163,7 @@ class Senses:
             add("looming", *((strong, weak) if self.things.shadow_side == "left" else (weak, strong)))
 
         # --- smell of nectar at the two antennae. Ignored while resting.
-        if self.smell_on and not resting:
+        if self.smell_on and not resting and not flying:
             angle, distance = self._see(W.FLOWER)
             strength = 40 * np.exp(-max(0.0, distance - W.FLOWER_R) / SMELL_RANGE)
             lean = 0.2 * np.sin(np.radians(angle))

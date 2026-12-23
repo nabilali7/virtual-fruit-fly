@@ -75,7 +75,7 @@ class Meadow(FlatGroundWorld):
                        pos=(x + 4.6 * np.cos(a), y + 4.6 * np.sin(a), 0.05),
                        quat=(np.cos(a / 2), 0, 0, np.sin(a / 2)))
         self._show(base, SHAPE.mjGEOM_ELLIPSOID, (NECTAR_R, NECTAR_R, 0.40), (1.0, 0.80, 0.15, 1),
-                   pos=(x, y, 0.09), name="nectar")
+                   pos=(x, y, 0.12), name="nectar")
 
     def _water(self):
         self._show(self.mjcf_root.worldbody, SHAPE.mjGEOM_ELLIPSOID, (WATER_R, WATER_R, 0.55),

@@ -16,6 +16,7 @@ import mujoco as mj
 import numpy as np
 from numba import njit
 
+from .air import LEGS_POSE, PUSH, REACH, WALK, wing_forces
 from .body import LEGS, Body
 
 SWING_TIME = 0.032        # s a foot is in the air; nearly constant in real flies
@@ -26,6 +27,7 @@ BINS = 512
 TRIPOD = np.array([0.0, 0.5, 0.0, 0.5, 0.0, 0.5])  # lf+lh+rm versus lm+rf+rh
 SIDE = np.array([1, 1, 1, -1, -1, -1])             # +1 = left leg
 TWO_PI = 2 * np.pi
+KICK = 0.8  # rad, how far the middle legs straighten to jump
 
 
 TURN_LOSS, BACK_TURN = 0.6, 2.5  # measured, see the README
@@ -56,6 +58,19 @@ class Walker:
         self.dt = self.substeps * body.model.opt.timestep
         self.speed = 0.0
         self.turn = 0.0
+        # In the air: legs tucked (as in mid-step), reaching down to land, or pushing off.
+        lifted = np.array([steps.swing_period[l][1] / 2 for l in LEGS])
+        tuck = steps.get_joint_angles_by_dof_order(lifted, np.ones(6), order)
+        kick = self.neutral.copy()
+        for k, d in enumerate(order):
+            if d.child.name[:2] in ("lm", "rm") and d.child.name.endswith("tibia"):
+                kick[k] += KICK
+        self.poses = np.stack([self.neutral, tuck, self.neutral, kick])
+        self.order = np.zeros(5)  # orders for wings and legs, see air.py
+        m = body.model
+        parts = [i for i in range(m.nbody) if m.body(i).name.startswith("fly/")]
+        self.mass = float(m.body_mass[parts].sum())
+        self.inertia = body.whole_inertia(parts)
         self.reset()
 
     def reset(self):
@@ -63,6 +78,7 @@ class Walker:
         self.phase[self.phase == 0] = 0.95
         self.stride = np.zeros(6)   # signed stride size per leg
         self.grip = np.ones(6)
+        self.order[:] = 0
 
     @property
     def freq(self) -> float:
@@ -75,7 +91,10 @@ class Walker:
         _run(_mj_step, b.model._address, b.data._address, ticks, self.substeps, self.dt,
              float(self.speed), float(self.turn), self.phase, self.stride, self.grip,
              self.table, self.neutral, self.dof_leg, self.swing_end,
-             b.data.ctrl, b.joint_ctrl, b.adhesion_ctrl)
+             b.data.ctrl, b.joint_ctrl, b.adhesion_ctrl, self.poses, self.order, self.mass,
+             self.inertia, b.data.xmat[b.thorax], b.data.subtree_com[b.thorax],
+             b.data.xipos[b.thorax], b.data.qvel[b.free_v:b.free_v + 6],
+             b.data.xfrc_applied[b.thorax])
 
 
 @njit(nogil=True, cache=True)
@@ -94,12 +113,24 @@ def _rhythm(speed, turn):
     return speed, turn, freq
 
 
-@njit(nogil=True, cache=True)
+# Not cached: Numba would not notice a change in air.py and quietly run the old version.
+@njit(nogil=True)
 def _run(step, model, data, ticks, substeps, dt, speed, turn, phase, stride, grip,
-         table, neutral, dof_leg, swing_end, ctrl, joint_ctrl, adhesion_ctrl):
+         table, neutral, dof_leg, swing_end, ctrl, joint_ctrl, adhesion_ctrl,
+         poses, order, mass, inertia, xmat, com, at, qvel, push):
     for _ in range(ticks):
-        _update(dt, speed, turn, phase, stride, grip, table, neutral, dof_leg, swing_end,
-                ctrl, joint_ctrl, adhesion_ctrl)
+        pose = int(order[LEGS_POSE])
+        if pose == WALK:
+            _update(dt, speed, turn, phase, stride, grip, table, neutral, dof_leg, swing_end,
+                    ctrl, joint_ctrl, adhesion_ctrl)
+        else:
+            quick = 1.0 if pose == PUSH else dt / 0.02
+            for k in range(len(joint_ctrl)):
+                ctrl[joint_ctrl[k]] += (poses[pose, k] - ctrl[joint_ctrl[k]]) * quick
+            for leg in range(6):  # feet can grip when they reach down to land
+                ctrl[adhesion_ctrl[leg]] = 1.0 if pose == REACH else 0.0
+                stride[leg] = 0.0
+        wing_forces(order, mass, inertia, xmat, com, at, qvel, push)
         for _ in range(substeps):
             step(model, data)
 

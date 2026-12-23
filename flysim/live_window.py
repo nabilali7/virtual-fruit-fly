@@ -8,14 +8,19 @@ import glfw
 import mujoco as mj
 import numpy as np
 
+from .air import BEATS, WINGS
 from .brain_window import READOUTS, SIDES, STIMULI, BrainCloud, _trace
 from .creature import STEP, Creature
 from .window import SPEEDS, Runner, Window
 
-HELP = (("F", "drop food"), ("X", "cast a shadow"), ("N", "make it hungry and thirsty now"),
+READOUTS = (*READOUTS, ("DNb01", "DNb01", "steer in the air"), ("DNp11", "DNp11", "take off"),
+            ("DNp07", "DNp07", "legs out, land"))
+HINGE = np.array([[-0.674, 0.395, 0.081], [-0.674, -0.395, 0.081]])  # wing roots, thorax frame
+
+HELP = (("F", "drop food"), ("T", "take off"), ("X", "cast a shadow"), ("N", "make it hungry and thirsty now"),
         ("1 - 8", "force a sense on / off"), ("S", "side: both, left, right"),
         ("0", "forced senses off"), ("W", "urge to wander on / off"),
-        ("B", "cut / reconnect brain to legs"), ("Space", "pause"),
+        ("B", "cut / reconnect brain to body"), ("Space", "pause"),
         ("- and =", "slower / faster time"), ("R", "reset"), ("C", "camera follow on / off"),
         ("Drag, wheel", "orbit, zoom (right button: pan)"), ("H", "next page here"), ("Esc", "quit"))
 
@@ -67,6 +72,14 @@ class LiveRunner(Runner):
             return "fallen over"
         if c.eating or c.drinking:
             return "eating" if c.eating else "drinking"
+        if c.flight and c.flight.flying:
+            f = c.flight
+            if f.mode == "air":
+                if f.coming_down:
+                    return "coming down"
+                side = ", turning " + ("left" if self.spin > 0 else "right") if abs(self.spin) > 60 else ""
+                return ("fleeing" if f.why == "escape" else "flying") + side
+            return "jumping!" if f.mode == "jump" else "landing"
         v = self.speed_estimate()
         side = "left" if self.spin > 0 else "right"
         turning = abs(self.spin) > 20
@@ -104,6 +117,8 @@ class LiveWindow(Window):
             c.wander = not c.wander
         elif key == glfw.KEY_F:
             r.todo.append(c.drop_food)
+        elif key == glfw.KEY_T:
+            r.todo.append(c.fly_now)
         elif key == glfw.KEY_X:
             r.todo.append(c.cast_shadow)
         elif key == glfw.KEY_N:
@@ -115,6 +130,42 @@ class LiveWindow(Window):
         elif key in (glfw.KEY_SPACE, glfw.KEY_R, glfw.KEY_C, glfw.KEY_ESCAPE,
                      glfw.KEY_MINUS, glfw.KEY_KP_SUBTRACT, glfw.KEY_EQUAL, glfw.KEY_KP_ADD):
             super().on_key(_w, key, _sc, action, _mods)
+
+    def _wing(self, side, stroke):
+        """Where a wing is at a point (-1..1) of its beat: position and orientation."""
+        d, geom, out = self.view, self.creature.fly.body.wings[side], 1 if side == 0 else -1
+        body = d.xmat[self.thorax].reshape(3, 3)
+        sweep = -out * np.radians(90 + 65 * stroke)  # from folded back to straight out, and beyond
+        c, s = np.cos(sweep), np.sin(sweep)
+        turn = body @ np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ body.T
+        root = d.xpos[self.thorax] + body @ HINGE[side]
+        return root + turn @ (self.rest[side][0] - root), turn @ self.rest[side][1]
+
+    def place_wings(self):
+        """The beats are drawn only: the physics uses their average force (see air.py)."""
+        r, d = self.runner, self.view
+        self.beating = r.creature.flight.order[WINGS] > 0
+        if not self.beating:
+            return
+        wings = self.creature.fly.body.wings
+        self.rest = [(d.geom_xpos[g].copy(), d.geom_xmat[g].reshape(3, 3).copy()) for g in wings]
+        for side, g in enumerate(wings):
+            at, mat = self._wing(side, np.sin(2 * np.pi * BEATS * r.snapshot[1]))
+            d.geom_xpos[g], d.geom_xmat[g] = at, mat.ravel()
+
+    def decorate(self):
+        """At normal speed 200 beats a second are a blur. In slow motion you see each beat."""
+        if not self.beating or self.runner.rate < 0.2:
+            return
+        scene = self.scene
+        for side, g in enumerate(self.creature.fly.body.wings):
+            for stroke in np.linspace(-1, 1, 7):
+                at, mat = self._wing(side, stroke)
+                ghost = scene.geoms[scene.ngeom]
+                mj.mjv_initGeom(ghost, mj.mjtGeom.mjGEOM_MESH, np.ones(3), at, mat.ravel(),
+                                np.array([.85, .9, .95, .13], np.float32))
+                ghost.dataid = 2 * self.model.geom_dataid[g]
+                scene.ngeom += 1
 
     def panels(self, rect):
         r, c = self.runner, self.creature
@@ -128,9 +179,11 @@ class LiveWindow(Window):
         wishes = ", ".join(c.link.wishes())
         flow = "PAUSED" if r.paused else f"{r.achieved:.2f}x real time (asked {r.rate:g}x)"
         legs = (f"{c.link.speed:.0f} mm/s, turn {c.link.turn:+.2f}" if c.connected
-                else "CUT: the legs get nothing")
+                else "CUT: the body gets nothing")
+        if c.flight.flying and c.connected:
+            legs = f"turn {c.link.air_turn:+.2f}, height {c.flight.height:.0f} mm"
         mj.mjr_overlay(font, grid.mjGRID_TOPLEFT, rect,
-                       "Fly is\nSpeed\nBrain tells legs\nBrain also wants\nFeet down\nUrge to wander\n"
+                       "Fly is\nSpeed\nBrain tells " + ("wings" if c.flight.flying else "legs") + "\nBrain also wants\nFeet down\nUrge to wander\n"
                        "Clock\nTime flow",
                        f"{caption}\n{speed:.0f} mm/s\n{legs}\n"
                        f"{wishes + '  (body cannot yet)' if wishes else '-'}\n"
@@ -150,8 +203,8 @@ class LiveWindow(Window):
                 right.append("|" * round(20 * n) + "." * (20 - round(20 * n))
                              + f"  {100 * n:.0f}%" + ("  ACTING ON IT" if c.needs.on[need] else ""))
             words = (list(c.senses.now) + [""] * 3)[:3]
-            left += ["Senses", "", "", "F", "X", "H"]
-            right += [words[0] or "nothing special", *words[1:], "drop food", "cast a shadow", "more keys"]
+            left += ["Senses", "", "", "F", "X", "T", "H"]
+            right += [words[0] or "nothing special", *words[1:], "drop food", "cast a shadow", "take off", "more keys"]
         elif self.page == 2:
             left, right = [k for k, _ in HELP], [v for _, v in HELP]
         else:

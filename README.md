@@ -10,7 +10,7 @@ The goal is for its real brain wiring to drive as much of its behaviour as possi
 ```
 
 opens the fly in its little world, with its brain connected. **F** drops food, **X** casts a
-shadow, **H** shows all keys. Two extra views show only one part:
+shadow, **T** makes it take off, **H** shows all keys. Two extra views show only one part:
 `.\start.bat brain` (the brain, larger) and `.\start.bat body` (the legs, you drive).
 
 The first run installs what it needs into `%USERPROFILE%\.flysim` (a few minutes) and the
@@ -24,12 +24,13 @@ first brain start downloads about 136 MB of wiring data into `data/`.
 | 2 | Brain runs, known test results reproduced | **done** |
 | 3 | Brain connected to the legs | **done** |
 | 4 | Grass, flower, water, senses, needs | **done** |
-| 5 | Flight | only when asked for |
+| 5 | Flight | **done** |
 
 ## What comes from the brain wiring, and what was added by hand
 
 **From the wiring:** which neurons respond to a sense, and so whether the fly walks, how
-fast, which way it turns, when it backs up, and whether its mouth comes out. All 138,639 neurons and 15.1 million
+fast, which way it turns, when it backs up, and whether its mouth comes out.
+In flight: that a shadow makes it jump, which way it steers, and when it puts its legs out to land. All 138,639 neurons and 15.1 million
 connections run, with the equations and parameters of the
 [reference model](https://github.com/philshiu/Drosophila_brain_model). Names and sides come
 from the [FlyWire annotations](https://github.com/flyconnectome/flywire_annotations).
@@ -45,7 +46,22 @@ Cut the brain from the legs (key B) and the fly stops, whatever it senses.
   ignored, because a target on the right also fires the left MN9.
 - The legs hold still while the mouth is out. Real flies stop to feed, but the wiring alone
   does not do it here.
-- Escape and grooming neurons are only shown. The body cannot do those yet.
+- Grooming neurons are only shown. The body cannot do that.
+
+**Added by hand, flight** (`flysim/flight.py`, `flysim/air.py`):
+
+- Which neurons count, chosen from published work on real flies: DNp01 (jump), DNb01, DNa04
+  and DNa15 (steer), DNp07 and DNp10 (land). The firing levels that count are hand-set.
+- **Wing beats are drawn, not simulated.** The physics gets the average force of a beat, at
+  most twice the body weight. The body still moves only through forces.
+- Balance in the air. Real flies use their halteres and nerve cord, which are not in the map.
+- Flying speed, height, how long a flight lasts, and stopping above food or water it wants.
+- The jump: the legs give only a small push, the wings do most of the work. In real flies
+  the legs do more.
+- "Ground close below" fires the LPLC4 cells. That these stand for the ground is my choice;
+  that they set off the landing neurons is the wiring.
+- The urge to take off now and then, and key T: a nudge to both DNp11 neurons. In the air the
+  urge nudges DNb01, and leans towards home.
 
 **Added by hand, the senses** (`flysim/senses.py`). There is no working eye, tongue or nose.
 The program looks up where things are and fires the input neurons a real one would. All
@@ -54,7 +70,8 @@ strengths, angles and distances are made up. What the fly then does is up to the
 | In the world | Input neurons |
 |---|---|
 | Flower, crumb or water it needs, within 60 mm | LC10a on the side it is on; LC9 when it is ahead |
-| Grass stem within 4 mm | LC16 on that side |
+| Grass stem within 4 mm (12 mm in flight) | LC16 on that side (LPLC2 in flight) |
+| Ground close, when coming down | LPLC4 on both sides |
 | Grass touching the head | eye bristles on that side |
 | Shadow | looming cells, stronger on one side |
 | Feet or mouth in nectar, crumb, water | the mouth's sugar or water cells |
@@ -125,12 +142,27 @@ foot grip. Without friction the fly steps but gets nowhere. Grass bends because 
 - Top speed is about 24 mm/s; the target range was 10-30.
 - The legs do not react to obstacles. The grass is soft enough to be pushed over; stiffer
   blades tripped the fly.
-- The wings and head do not move.
+- The head does not move. The wings fold out only to fly.
 - Water and nectar never run out. Crumbs do. Water, nectar and crumbs cannot be bumped into.
+
+## Flying (stage 5)
+
+Three runs each (four for the last one):
+
+| Situation | What happened |
+|---|---|
+| Shadow from left / right | jumps within 0.7 s, veers 75 right / 90 left: away; lands on its feet |
+| Shadow, looming cells cut off from the brain | no jump |
+| Key T | flies about 5 s, lands on its feet |
+| Target on the left / right while flying | turns toward it |
+| Landing cells cut off from the brain | keeps hovering just above the ground |
+| Brain cut off in the air (key B) | falls down |
+| Hungry, 55 mm from the flower, sent up with T | flies there, lands, eats |
+| A minute alone, urge on | flies 2-4 times, stays within 100 mm, eats, drinks |
 
 ## Life in the little world (stage 4)
 
-Three runs each, urge to wander off unless noted:
+Measured with flying switched off. Three runs each, urge to wander off unless noted:
 
 | Situation | What happened |
 |---|---|
@@ -204,10 +236,14 @@ Mean firing in Hz, left | right, corrected wiring, 3 runs of 1 s each:
 & "$env:USERPROFILE\.flysim\env\Scripts\python.exe" tests\check_stage4.py
 ```
 
+```powershell
+& "$env:USERPROFILE\.flysim\env\Scripts\python.exe" tests\check_stage5.py
+```
+
 Stage 1 measures walking. Stage 2 compares the brain spike by spike with the original Brian2
 model (recorded in `tests/data`) and re-runs the results above.
 Stage 3 switches senses on and measures the body, with the wiring cut as a control.
-Stage 4 plays out the situations above. Each takes about a minute.
+Stages 4 and 5 play out the situations above. Each takes one to two minutes.
 
 ## Files
 
@@ -220,5 +256,6 @@ Stage 4 plays out the situations above. Each takes about a minute.
 - `flysim/creature.py`: brain and body running together, and the urge to wander
 - `flysim/world.py`: grass, flower, water, crumbs, shadow
 - `flysim/senses.py`: the senses and the needs
+- `flysim/flight.py`, `air.py`: starting, steering and ending a flight; forces in the air
 - `flysim/live_window.py`: the main window
 - `run.py`, `start.bat`: starting it

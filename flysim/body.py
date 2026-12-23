@@ -53,6 +53,9 @@ class Body:
         self.adhesion_ctrl = np.array([actuator(f"fly/{l}_tarsus5-adhesion") for l in LEGS])
         self.foot_bodies = np.array([m.body(f"fly/{l}_tarsus5").id for l in LEGS])
         self.thorax = m.body("fly/c_thorax").id
+        free = next(j for j in range(m.njnt) if m.jnt_type[j] == mj.mjtJoint.mjJNT_FREE)
+        self.free_q, self.free_v = m.jnt_qposadr[free], m.jnt_dofadr[free]
+        self.wings = [m.geom(f"fly/{w}_wing").id for w in "lr"]
         self.grounds = np.array([m.geom(g.name).id for g in world.ground_geoms])
         self.mouth_ctrl = np.array([actuator("fly/rostrum-reach"), actuator("fly/haustellum-reach")])
         self.mouth = m.geom("fly/c_haustellum").id
@@ -70,10 +73,21 @@ class Body:
     def place(self, x: float, y: float, heading: float):
         """Put the fly somewhere. Only for tests and resets, never while it walks."""
         m, d = self.model, self.data
-        a = m.jnt_qposadr[next(j for j in range(m.njnt) if m.jnt_type[j] == mj.mjtJoint.mjJNT_FREE)]
+        a = self.free_q
         d.qpos[a:a + 2] = x, y
         d.qpos[a + 3:a + 7] = np.cos(heading / 2), 0, 0, np.sin(heading / 2)
         mj.mj_forward(m, d)
+
+    def whole_inertia(self, parts) -> np.ndarray:
+        """How hard the whole fly is to roll, pitch and yaw, about its centre of mass."""
+        m, d = self.model, self.data
+        mj.mj_forward(m, d)
+        total = np.zeros(3)
+        for i in parts:
+            r = d.ximat[i].reshape(3, 3)
+            o = d.xipos[i] - d.subtree_com[self.thorax]
+            total += np.diag(r @ np.diag(m.body_inertia[i]) @ r.T) + m.body_mass[i] * (o @ o - o ** 2)
+        return total
 
     def stand_up(self):
         """Lift a fallen fly and set it on its feet where it is."""

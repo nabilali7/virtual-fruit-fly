@@ -233,8 +233,9 @@ class Window:
         self.view.mocap_pos[:] = r.mocap
         mj.mj_kinematics(self.model, self.view)
         mj.mj_camlight(self.model, self.view)
+        self.place_wings()
         if self.follow:
-            target = self.view.xpos[self.thorax] * [1, 1, 0] + [0, 0, 0.8]
+            target = self.view.xpos[self.thorax] * [1, 1, 0] + [0, 0, max(0.8, self.view.xpos[self.thorax][2] - 0.3)]
             self.cam.lookat += (target - self.cam.lookat) * (1 - np.exp(-frame_dt / 0.05))
         rect = mj.MjrRect(0, 0, *glfw.get_framebuffer_size(self.win))
         if rect.width == 0 or rect.height == 0:  # minimised
@@ -242,9 +243,16 @@ class Window:
             return
         mj.mjv_updateScene(self.model, self.view, self.opt, None, self.cam,
                            mj.mjtCatBit.mjCAT_ALL, self.scene)
+        self.decorate()
         mj.mjr_render(rect, self.scene, self.ctx)
         self.rect = rect
         self.panels(rect)
+
+    def place_wings(self):
+        """For windows with a flying fly."""
+
+    def decorate(self):
+        """Extra shapes that are only drawn."""
 
     def panels(self, rect):
         r = self.runner
