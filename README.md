@@ -8,7 +8,7 @@ The goal is for its real brain wiring to drive as much of its behaviour as possi
 **Windows only.** It has been tested on one Windows 11 laptop (Intel i7-13620H, 16 GB of memory,
 NVIDIA RTX 4060). It does not run on Mac or Linux, and there are no plans for that.
 
-You need about 1 GB of free disk space and an internet connection for the first start.
+You need about 1.3 GB of free disk space and an internet connection for the first start.
 
 1. **Install Python** 3.14 (64-bit) from [python.org](https://www.python.org/downloads/windows/).
    3.12 and 3.13 should work too, but are untested. Already have one of these? Skip this step.
@@ -17,7 +17,7 @@ You need about 1 GB of free disk space and an internet connection for the first 
 4. **Double-click `start.bat`** in the unzipped folder. Windows may warn about a file from the
    internet; if you are happy to run it, click **More info**, then **Run anyway**.
 
-The first start takes a few minutes: it installs what it needs and downloads the brain wiring
+The first start takes about 4 minutes, depending on your internet: it installs what it needs and downloads the brain wiring
 (about 136 MB). After that it starts in seconds.
 
 ## Play with it
