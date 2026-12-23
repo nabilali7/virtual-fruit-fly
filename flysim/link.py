@@ -14,9 +14,11 @@ FORWARD = {"DNp09": 0.12, "DNg100": 0.18}
 BACKWARD = {"MDN": 0.5}
 # turn command (1 = sharpest) per Hz of left-minus-right difference
 TURN = {"DNa02": 1 / 150, "DNa01": 1 / 300}
+MOUTH = "CB0701"  # MN9, the motor neuron that extends the mouth
+MOUTH_HZ = (5.0, 15.0)  # mouth starts to come out / is fully out
 # Shown in the panel only: the body cannot do these yet.
-WISHES = {"DNp01": "escape jump", "CB0701": "feed", "DNg62": "groom", "DNge078": "groom"}
-CELLS = (*FORWARD, *BACKWARD, *TURN, *WISHES)
+WISHES = {"DNp01": "escape jump", "DNg62": "groom", "DNge078": "groom"}
+CELLS = (*FORWARD, *BACKWARD, *TURN, MOUTH, *WISHES)
 
 
 class Link:
@@ -26,7 +28,7 @@ class Link:
 
     def reset(self):
         self.hz = {c: np.zeros(2) for c in CELLS}
-        self.speed = self.turn = 0.0
+        self.speed = self.turn = self.mouth = 0.0
 
     def update(self, spikes: np.ndarray, ms: float):
         """Take the spike counts of the last `ms` and set `speed` (mm/s) and `turn`."""
@@ -38,6 +40,13 @@ class Link:
         self.speed = float(sum(k * hz[c].mean() for c, k in FORWARD.items())
                            - sum(k * hz[c].mean() for c, k in BACKWARD.items()))
         self.turn = float(np.clip(sum(k * (hz[c][0] - hz[c][1]) for c, k in TURN.items()), -1, 1))
+        # Both sides must fire. Taste does that; a target on the right fires only the left one.
+        low, high = MOUTH_HZ
+        self.mouth = float(np.clip((hz[MOUTH].min() - low) / (high - low), 0, 1))
+        # Hand-made rule: the legs hold still while the mouth is out. Real flies stop to
+        # feed too, but the wiring alone does not do it here.
+        self.speed *= 1 - self.mouth
+        self.turn *= 1 - self.mouth
         return self.speed, self.turn
 
     def wishes(self) -> list[str]:

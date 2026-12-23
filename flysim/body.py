@@ -4,56 +4,35 @@ from __future__ import annotations
 import mujoco as mj
 import numpy as np
 from flygym import Simulation
-from flygym.anatomy import ContactBodiesPreset
-from flygym.compose import ContactParams, FlatGroundWorld
+from flygym.anatomy import BodySegment, ContactBodiesPreset
+from flygym.compose import ContactParams
 from flygym.utils.math import Rotation3D
-from flygym.utils.mjcf import add_texture
 from flygym_demo.complex_terrain import PreprogrammedSteps, make_locomotion_fly
+
+from .world import Meadow
 
 LEGS = ("lf", "lm", "lh", "rf", "rm", "rh")  # left/right, front/middle/hind
 TIMESTEP = 2e-4  # s
 
 
-class Meadow(FlatGroundWorld):
-    """Flat ground with softer colours. Grass, flower and water come in stage 4."""
-
-    def __init__(self):
-        super().__init__(name="meadow", half_size=500)
-        for tex in self.mjcf_root.textures:
-            if tex.name == "checker":
-                tex.rgb1, tex.rgb2 = (0.62, 0.56, 0.42), (0.68, 0.62, 0.48)
-        for mat in self.mjcf_root.materials:
-            if mat.name == "grid":
-                mat.reflectance = 0.0
-                mat.texrepeat = (250, 250)  # one full checker = 4 mm, square = 2 mm
-
-        self.mjcf_root.visual.headlight.ambient = (0.35, 0.35, 0.35)
-        self.mjcf_root.visual.headlight.diffuse = (0.25, 0.25, 0.25)
-        self.mjcf_root.visual.quality.shadowsize = 2048
-
-    def add_sun(self, body):
-        """A light that travels with the fly, so its shadow stays sharp."""
-        body.add_light(name="sun", type=mj.mjtLightType.mjLIGHT_DIRECTIONAL,
-                       mode=mj.mjtCamLight.mjCAMLIGHT_TRACK, pos=(-3, 4, 12), dir=(3, -4, -12),
-                       diffuse=(0.75, 0.72, 0.65), castshadow=True)
-
-    def _add_skybox(self):
-        add_texture(self.mjcf_root, name="skybox", type="skybox", builtin="gradient",
-                    rgb1=(0.55, 0.72, 0.90), rgb2=(0.93, 0.95, 0.96), width=256, height=256)
-
-
 class Body:
     """Compiled physics model plus the few index lookups the rest of the code needs."""
 
-    def __init__(self, timestep: float = TIMESTEP, friction: float = 1.0, adhesion: float = 40.0):
+    def __init__(self, timestep: float = TIMESTEP, friction: float = 1.0, adhesion: float = 40.0,
+                 plants: bool = False):
         fly = make_locomotion_fly(name="fly", colorize=True, adhesion_gain=adhesion)
-        world = Meadow()
+        self._add_mouth(fly)
+        world = Meadow(plants)
         world.add_fly(
             fly, [0, 0, 0.8], Rotation3D("quat", [1, 0, 0, 0]),
             bodysegs_with_ground_contact=ContactBodiesPreset.LEGS_THORAX_ABDOMEN_HEAD,
             ground_contact_params=ContactParams(sliding_friction=friction),
             add_ground_contact_sensors=False,
         )
+        if plants:
+            parts = ["c_head", "l_eye", "r_eye", "c_thorax"] + [
+                f"{l}_{link}" for l in LEGS for link in ("tibia", "tarsus1")]
+            world.connect_grass("fly", [f"fly/{p}" for p in parts])
         world.add_sun(fly.bodyseg_to_mjcfbody[fly.root_segment])
         self.sim = Simulation(world, timestep=timestep)
         self.model, self.data = self.sim.mj_model, self.sim.mj_data
@@ -74,33 +53,83 @@ class Body:
         self.adhesion_ctrl = np.array([actuator(f"fly/{l}_tarsus5-adhesion") for l in LEGS])
         self.foot_bodies = np.array([m.body(f"fly/{l}_tarsus5").id for l in LEGS])
         self.thorax = m.body("fly/c_thorax").id
-        self.ground = m.geom("ground_plane").id
+        self.grounds = np.array([m.geom(g.name).id for g in world.ground_geoms])
+        self.mouth_ctrl = np.array([actuator("fly/rostrum-reach"), actuator("fly/haustellum-reach")])
+        self.mouth = m.geom("fly/c_haustellum").id
+        self.geom_grass = np.array([m.geom(i).name.startswith("grass") for i in range(m.ngeom)])
+        head = {"l_eye": 0, "r_eye": 1, "c_head": 2}  # left, right, both
+        self.geom_head = np.array([head.get(m.geom(i).name.removeprefix("fly/"), -1)
+                                   for i in range(m.ngeom)])
         # geom id -> leg number (-1 = not a leg)
         self.geom_leg = np.full(m.ngeom, -1)
-        self.geom_is_fly = np.array([m.geom(i).name.startswith("fly/") for i in range(m.ngeom)])
         for g in range(m.ngeom):
             part = m.geom(g).name.removeprefix("fly/")
             if part[:2] in LEGS and part[2:3] == "_":
                 self.geom_leg[g] = LEGS.index(part[:2])
 
-    def ground_contacts(self) -> np.ndarray:
-        """Which of the six legs physically touch the ground right now."""
+    def place(self, x: float, y: float, heading: float):
+        """Put the fly somewhere. Only for tests and resets, never while it walks."""
+        m, d = self.model, self.data
+        a = m.jnt_qposadr[next(j for j in range(m.njnt) if m.jnt_type[j] == mj.mjtJoint.mjJNT_FREE)]
+        d.qpos[a:a + 2] = x, y
+        d.qpos[a + 3:a + 7] = np.cos(heading / 2), 0, 0, np.sin(heading / 2)
+        mj.mj_forward(m, d)
+
+    def stand_up(self):
+        """Lift a fallen fly and set it on its feet where it is."""
+        x, y, _ = self.position()
+        h = self.heading()
+        m, d = self.model, self.data
+        for j in range(m.njnt):  # legs back to the starting pose, grass left alone
+            if m.joint(j).name.startswith("fly"):
+                q, v = m.jnt_qposadr[j], m.jnt_dofadr[j]
+                n, k = (7, 6) if m.jnt_type[j] == mj.mjtJoint.mjJNT_FREE else (1, 1)
+                d.qpos[q:q + n] = m.key("neutral").qpos[q:q + n]
+                d.qvel[v:v + k] = 0
+        self.place(x, y, h)
+
+    @staticmethod
+    def _add_mouth(fly):
+        """Two joints and motors so the mouth (proboscis) can fold out. FlyGym's is rigid."""
+        for name, kp in (("rostrum", 6.0), ("haustellum", 3.0)):
+            j = fly.bodyseg_to_mjcfbody[BodySegment(f"c_{name}")].add_joint(
+                name=f"{name}-reach", type=mj.mjtJoint.mjJNT_HINGE, axis=(0, 1, 0), armature=1e-4)
+            j.damping[0] = 0.05
+            a = fly.mjcf_root.add_actuator(name=f"{name}-reach", target=f"{name}-reach",
+                                           trntype=mj.mjtTrn.mjTRN_JOINT)
+            a.set_to_position(kp=kp)
+
+    def reach(self, amount: float):
+        """0 = mouth folded away, 1 = fully extended."""
+        self.data.ctrl[self.mouth_ctrl] = -0.55 * amount, 1.5 * amount
+
+    def _touching(self):
+        """Parts of the fly that touch something to stand on."""
         c = self.data.contact
+        first, second = np.isin(c.geom1, self.grounds), np.isin(c.geom2, self.grounds)
+        return np.where(first, c.geom2, c.geom1)[(first | second) & (c.dist < 0.002)]
+
+    def ground_contacts(self) -> np.ndarray:
+        """Which of the six legs physically touch the ground (or the flower) right now."""
         touching = np.zeros(6, bool)
         if self.data.ncon:
-            g1, g2 = c.geom1, c.geom2
-            other = np.where(g1 == self.ground, g2, np.where(g2 == self.ground, g1, -1))
-            legs = self.geom_leg[other[(other >= 0) & (c.dist < 0.002)]]
+            legs = self.geom_leg[self._touching()]
             touching[legs[legs >= 0]] = True
         return touching
 
     def body_touching_ground(self) -> bool:
-        """True if the head, thorax or abdomen is on the floor (the fly has fallen)."""
+        """True if the head, thorax or abdomen is on the floor."""
+        return bool(self.data.ncon and np.any(self.geom_leg[self._touching()] < 0))
+
+    def head_on_grass(self) -> tuple[bool, bool]:
+        """Is grass touching the left / right side of the head?"""
         c = self.data.contact
         if not self.data.ncon:
-            return False
-        other = np.where(c.geom1 == self.ground, c.geom2, c.geom1)
-        return bool(np.any((self.geom_leg[other] < 0) & self.geom_is_fly[other]))
+            return False, False
+        grass1, grass2 = self.geom_grass[c.geom1], self.geom_grass[c.geom2]
+        hit = np.where(grass1, c.geom2, c.geom1)[(grass1 | grass2) & (c.dist < 0.01)]
+        part = self.geom_head[hit]
+        return bool(np.isin(part, (0, 2)).any()), bool(np.isin(part, (1, 2)).any())
 
     def heading(self) -> float:
         r = self.data.xmat[self.thorax]

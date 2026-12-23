@@ -9,7 +9,8 @@ The goal is for its real brain wiring to drive as much of its behaviour as possi
 .\start.bat
 ```
 
-opens the fly with its brain connected. Two extra views show only one part:
+opens the fly in its little world, with its brain connected. **F** drops food, **X** casts a
+shadow, **H** shows all keys. Two extra views show only one part:
 `.\start.bat brain` (the brain, larger) and `.\start.bat body` (the legs, you drive).
 
 The first run installs what it needs into `%USERPROFILE%\.flysim` (a few minutes) and the
@@ -22,13 +23,13 @@ first brain start downloads about 136 MB of wiring data into `data/`.
 | 1 | Body stands and walks in the window | **done** |
 | 2 | Brain runs, known test results reproduced | **done** |
 | 3 | Brain connected to the legs | **done** |
-| 4 | Grass, flower, water, needs | next |
+| 4 | Grass, flower, water, senses, needs | **done** |
 | 5 | Flight | only when asked for |
 
 ## What comes from the brain wiring, and what was added by hand
 
 **From the wiring:** which neurons respond to a sense, and so whether the fly walks, how
-fast, which way it turns, and when it backs up. All 138,639 neurons and 15.1 million
+fast, which way it turns, when it backs up, and whether its mouth comes out. All 138,639 neurons and 15.1 million
 connections run, with the equations and parameters of the
 [reference model](https://github.com/philshiu/Drosophila_brain_model). Names and sides come
 from the [FlyWire annotations](https://github.com/flyconnectome/flywire_annotations).
@@ -40,7 +41,38 @@ Cut the brain from the legs (key B) and the fly stops, whatever it senses.
   backward, DNa02 and DNa01 left minus right for turning. The choice follows published work
   on real flies; the strengths are hand-set. They never change with the sense that is on.
 - The legs follow the average firing over about 0.1 s.
-- Escape, feeding and grooming neurons are only shown. The body cannot do those yet.
+- The mouth comes out when the feeding neuron MN9 fires on both sides. One side alone is
+  ignored, because a target on the right also fires the left MN9.
+- The legs hold still while the mouth is out. Real flies stop to feed, but the wiring alone
+  does not do it here.
+- Escape and grooming neurons are only shown. The body cannot do those yet.
+
+**Added by hand, the senses** (`flysim/senses.py`). There is no working eye, tongue or nose.
+The program looks up where things are and fires the input neurons a real one would. All
+strengths, angles and distances are made up. What the fly then does is up to the wiring.
+
+| In the world | Input neurons |
+|---|---|
+| Flower, crumb or water it needs, within 60 mm | LC10a on the side it is on; LC9 when it is ahead |
+| Grass stem within 4 mm | LC16 on that side |
+| Grass touching the head | eye bristles on that side |
+| Shadow | looming cells, stronger on one side |
+| Feet or mouth in nectar, crumb, water | the mouth's sugar or water cells |
+| Smell of nectar | smell cells, slightly stronger in the nearer antenna |
+
+- **LC9 for "it is ahead" is a stand-in.** In the brain these cells make the fly walk; that
+  they signal food ahead is my choice.
+- Feet use the mouth's taste cells, because the path from the feet runs through the nerve
+  cord, which the map does not include.
+- Smell adds some walking and a pull to the left. It does not guide the fly to the flower.
+
+**Added by hand, the needs** (`Needs` in `flysim/senses.py`):
+
+- Hunger, thirst and tiredness are three numbers that rise and fall, much faster than in a
+  real fly. The brain model has no such states.
+- They work only by switching senses. A fly that is not hungry gets no signal from seeing or
+  tasting food. A tired fly ignores food, water and smell, and loses the urge to wander.
+  Which of two needs comes first is a simple comparison.
 
 **Added by hand, the urge to wander** (`Urge` in `flysim/creature.py`, key W):
 
@@ -48,11 +80,12 @@ Cut the brain from the legs (key B) and the fly stops, whatever it senses.
   nudge goes to the two DNp09 walking neurons, in bouts with pauses. When it comes, how
   strong it is and which side gets more are made up. The rest follows from the wiring, for
   example DNa02 joining in on the stronger side, which adds to the turn.
+- More than 30 mm from the start, the nudge leans towards home so the fly stays near the plants.
+- It stops while the fly has something to go to, eats, drinks or rests.
 
 **Added by hand, brain:**
 
-- The senses are switches for now (keys 1-8): which input neurons each one drives, and how
-  fast (50-200 Hz). The fly does not see or taste its world until stage 4.
+- Keys 1-8 force a sense on by hand: which input neurons each drives, and how fast (50-200 Hz).
 - The "known job" labels next to the key neurons. They come from published work on real
   flies; the model only says that a neuron fires, not what the fly then does.
 - Corrections to 166 of the 429 local neurons in the smell centre, without which any smell
@@ -71,6 +104,9 @@ Cut the brain from the legs (key B) and the fly stops, whatever it senses.
   map does not include. It takes only a speed and a turn. Its rhythm, tripod pattern,
   turning rule, step timing and speed calibration are hand-made. Small turning steps get a
   head start because the soft legs swallow about 0.4 mm of every stride.
+- The mouth's two joints and motors. FlyGym's mouth is rigid.
+- A fly that lies on its back for 2 s is set on its feet again. It has not happened in the
+  checks, but it cannot right itself.
 - Foot grip switches on when a foot is planted and off when it swings. Real flies do
   something similar, but the switching here is by the clock, not by feel.
 
@@ -79,14 +115,36 @@ Cut the brain from the legs (key B) and the fly stops, whatever it senses.
 path of a single step.
 
 **From physics (MuJoCo):** all movement of the body. The controller sets only leg motors and
-foot grip. Without friction the fly steps but gets nowhere.
+foot grip. Without friction the fly steps but gets nowhere. Grass bends because the body pushes it.
 
 ## Known limits
 
+- It runs at real time with little to spare (about 1.3x without a window). With a heavy
+  game open the fly may move in slow motion; the panel's "Time flow" shows it.
 - The feet slip a little (about 1-5 mm/s while planted, more at higher speeds).
 - Top speed is about 24 mm/s; the target range was 10-30.
-- The legs do not react to obstacles yet. That matters once there is grass.
+- The legs do not react to obstacles. The grass is soft enough to be pushed over; stiffer
+  blades tripped the fly.
 - The wings and head do not move.
+- Water and nectar never run out. Crumbs do. Water, nectar and crumbs cannot be bumped into.
+
+## Life in the little world (stage 4)
+
+Three runs each, urge to wander off unless noted:
+
+| Situation | What happened |
+|---|---|
+| Hungry | walks to the flower, climbs on, eats until full |
+| Hungry, target cells cut off from the brain | does not go |
+| Not hungry | does not go |
+| On nectar: hungry / full | eats / mouth stays in |
+| On nectar, sugar cells cut off from the brain | mouth stays in |
+| Thirsty | walks to the water and drinks |
+| Crumb dropped nearby | finds it and eats it |
+| Tired (urge on, one run) | stands still and recovers |
+| Shadow from left / right | turns away, only 8-20 degrees |
+| Walking into grass | the blade bends over and springs back |
+| A minute alone, urge on | eats, drinks, stays within 50 mm, never falls |
 
 ## What the fly does (stage 3)
 
@@ -142,9 +200,14 @@ Mean firing in Hz, left | right, corrected wiring, 3 runs of 1 s each:
 & "$env:USERPROFILE\.flysim\env\Scripts\python.exe" tests\check_stage3.py
 ```
 
+```powershell
+& "$env:USERPROFILE\.flysim\env\Scripts\python.exe" tests\check_stage4.py
+```
+
 Stage 1 measures walking. Stage 2 compares the brain spike by spike with the original Brian2
 model (recorded in `tests/data`) and re-runs the results above.
-Stage 3 switches senses on and measures the body, with the wiring cut as a control. Each takes about a minute or less.
+Stage 3 switches senses on and measures the body, with the wiring cut as a control.
+Stage 4 plays out the situations above. Each takes about a minute.
 
 ## Files
 
@@ -155,5 +218,7 @@ Stage 3 switches senses on and measures the body, with the wiring cut as a contr
 - `flysim/brain_window.py`: the live brain window
 - `flysim/link.py`: descending neurons to walking speed and turn
 - `flysim/creature.py`: brain and body running together, and the urge to wander
+- `flysim/world.py`: grass, flower, water, crumbs, shadow
+- `flysim/senses.py`: the senses and the needs
 - `flysim/live_window.py`: the main window
 - `run.py`, `start.bat`: starting it

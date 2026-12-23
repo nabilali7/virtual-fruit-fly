@@ -52,6 +52,7 @@ class Runner(threading.Thread):
 
     def publish(self):
         d, b = self.fly.body.data, self.fly.body
+        self.mocap = d.mocap_pos.copy()
         self.snapshot = (d.qpos.copy(), d.time, b.ground_contacts(), self.speed_estimate(),
                          self.caption)
 
@@ -229,6 +230,7 @@ class Window:
         now = time.perf_counter()
         frame_dt, self.last_draw = now - self.last_draw, now
         self.view.qpos[:] = qpos
+        self.view.mocap_pos[:] = r.mocap
         mj.mj_kinematics(self.model, self.view)
         mj.mj_camlight(self.model, self.view)
         if self.follow:

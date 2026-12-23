@@ -1,7 +1,6 @@
 """One fly: body + walking controller, stepped together."""
 from __future__ import annotations
 
-import mujoco as mj
 import numpy as np
 
 from .body import Body
@@ -16,6 +15,7 @@ class Fly:
 
     def reset(self):
         self.body.sim.reset()
+        self.body.reach(0)
         self.walker.speed = self.walker.turn = 0.0
         self.walker.reset()
         self.advance(0.15)  # drop the last bit onto its feet and settle
@@ -23,10 +23,7 @@ class Fly:
 
     def advance(self, seconds: float):
         """Run the physics forward. Only motor targets are written, never positions."""
-        w, m, d = self.walker, self.body.model, self.body.data
-        for _ in range(max(1, round(seconds / w.dt))):
-            w.update()
-            mj.mj_step(m, d, nstep=w.substeps)
+        self.walker.run(max(1, round(seconds / self.walker.dt)))
 
     def command(self, speed: float, turn: float = 0.0):
         self.walker.speed, self.walker.turn = speed, turn

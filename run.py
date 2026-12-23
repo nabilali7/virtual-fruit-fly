@@ -7,25 +7,35 @@ import os
 os.environ.setdefault("SHIM_MCCOMPAT", "0x800000001")
 
 
+def full_speed():
+    """Ask Windows not to slow this program down to save power. Only affects this program."""
+    if os.name != "nt":
+        return
+    import ctypes
+    k = ctypes.WinDLL("kernel32")
+    k.GetCurrentProcess.restype = ctypes.c_void_p
+    k.SetProcessInformation.argtypes = ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong
+    state = (ctypes.c_ulong * 3)(1, 1, 0)  # version, "execution speed" throttling, off
+    k.SetProcessInformation(k.GetCurrentProcess(), 4, ctypes.byref(state), 12)
+
+
 def fly(selftest):
     print("Loading brain and body (the first time it downloads about 136 MB)...", flush=True)
     from flysim.creature import Creature
     from flysim.live_window import LiveWindow
-    c = Creature()
+    c = Creature(world=True)
     c.wander = True
     c.step()  # compile before the window opens
     c.reset()
     window = LiveWindow(c)
     if not selftest:
-        print("Window open. Press 1-8 to switch senses on. Close it or press Esc to quit.")
+        print("Window open. F drops food, X casts a shadow, H shows all keys. Close it or press Esc to quit.")
         window.run()
         return
     from pathlib import Path
     out = Path("output")
     out.mkdir(exist_ok=True)
-    window.runner.on = {0}
-    window.runner.side = 1
-    log, memory = window.run(selftest, {selftest * 0.6: out / "live.png"})
+    log, memory = window.run(selftest, {selftest * f: out / f"live{i}.png" for i, f in enumerate((.12, .3, .6, .9))})
     print("  ".join(f"{f:.0f},{x:.2f}" for f, x in log))
     print(f"memory: {memory:.0f} MB")
 
@@ -62,6 +72,7 @@ def main():
     p.add_argument("what", nargs="?", choices=("fly", "body", "brain"), default="fly",
                    help="fly: brain and body together. body or brain: only that part")
     a = p.parse_args()
+    full_speed()
     if a.what == "brain":
         return brain(a.selftest)
     if a.what == "fly":
